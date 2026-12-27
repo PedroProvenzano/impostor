@@ -6,6 +6,20 @@
   const MAX_PLAYERS = 20;
 
   const categories = window.WORD_CATEGORIES || [];
+  const sfx = window.SoundFX || {
+    tap: () => {},
+    stepUp: () => {},
+    stepDown: () => {},
+    toggle: () => {},
+    cardFlip: () => {},
+    cardHide: () => {},
+    startGame: () => {},
+    revealResult: () => {},
+    timerTick: () => {},
+    timerDone: () => {},
+    isMuted: () => false,
+    toggleMute: () => false
+  };
   const usedWords = new Set();
 
   // ==================== STATE ====================
@@ -96,6 +110,7 @@
     btnModalConfirm: $("btn-modal-confirm"),
     btnModalCancel: $("btn-modal-cancel"),
 
+    btnSound: $("btn-sound"),
     btnRules: $("btn-rules"),
     rulesOverlay: $("rules-overlay"),
     btnRulesClose: $("btn-rules-close")
@@ -342,6 +357,7 @@
     };
 
     vibrate(20);
+    sfx.startGame();
     renderPassScreen();
     showScreen("pass");
   }
@@ -413,6 +429,7 @@
 
   function handleReadyClick() {
     vibrate(15);
+    sfx.cardHide();
     // Clear immediately so the word never lingers during transition
     els.revealMainText.textContent = "";
 
@@ -493,8 +510,11 @@
     timerInterval = setInterval(() => {
       timerRemaining = Math.max(0, timerRemaining - 1);
       updateTimerUI();
-      if (timerRemaining === 0) {
+      if (timerRemaining > 0 && timerRemaining <= 3) {
+        sfx.timerTick();
+      } else if (timerRemaining === 0) {
         stopTimer();
+        sfx.timerDone();
         vibrate([120, 80, 120]);
       }
     }, 1000);
@@ -515,14 +535,32 @@
     modalConfirmHandler = null;
   }
 
+  function renderSoundButton() {
+    const isMuted = sfx.isMuted();
+    els.btnSound.classList.toggle("is-muted", isMuted);
+    els.btnSound.setAttribute("aria-pressed", String(isMuted));
+    els.btnSound.setAttribute("aria-label", isMuted ? "Activar sonidos" : "Silenciar sonidos");
+    const onIcon = els.btnSound.querySelector(".icon-sound-on");
+    const offIcon = els.btnSound.querySelector(".icon-sound-off");
+    if (onIcon) onIcon.hidden = isMuted;
+    if (offIcon) offIcon.hidden = !isMuted;
+  }
+
   // ==================== EVENT LISTENERS ====================
   function bindEvents() {
+    els.btnSound.addEventListener("click", () => {
+      sfx.toggleMute();
+      renderSoundButton();
+      vibrate(10);
+    });
+
     els.btnPlayersMinus.addEventListener("click", () => {
       if (settings.playerCount > MIN_PLAYERS) {
         settings.playerCount -= 1;
         renderSteppers();
         renderNameInputs();
         saveSettings();
+        sfx.stepDown();
         vibrate(10);
       }
     });
@@ -533,6 +571,7 @@
         renderSteppers();
         renderNameInputs();
         saveSettings();
+        sfx.stepUp();
         vibrate(10);
       }
     });
@@ -542,6 +581,7 @@
         settings.impostorCount -= 1;
         renderSteppers();
         saveSettings();
+        sfx.stepDown();
         vibrate(10);
       }
     });
@@ -551,6 +591,7 @@
         settings.impostorCount += 1;
         renderSteppers();
         saveSettings();
+        sfx.stepUp();
         vibrate(10);
       }
     });
@@ -559,12 +600,14 @@
       const expanded = els.btnToggleNames.getAttribute("aria-expanded") === "true";
       els.btnToggleNames.setAttribute("aria-expanded", String(!expanded));
       els.namesPanel.hidden = expanded;
+      sfx.tap();
     });
 
     els.btnClearNames.addEventListener("click", () => {
       settings.customNames = [];
       renderNameInputs();
       saveSettings();
+      sfx.stepDown();
     });
 
     els.categoryGrid.addEventListener("click", (e) => {
@@ -573,21 +616,24 @@
       settings.selectedCategory = btn.dataset.catId;
       updateCategorySelection();
       saveSettings();
+      sfx.tap();
       vibrate(10);
     });
 
     els.toggleHint.addEventListener("change", () => {
       settings.showImpostorHint = els.toggleHint.checked;
       saveSettings();
+      sfx.toggle(settings.showImpostorHint);
     });
 
     els.btnStartGame.addEventListener("click", () => {
       startNewRound();
     });
 
-    // Pass & Reveal
+    // Pass & Reveal (strictly identical neutral sound for crew & impostor)
     els.btnReveal.addEventListener("click", () => {
       vibrate(20);
+      sfx.cardFlip();
       renderRevealScreen();
       showScreen("reveal");
     });
@@ -595,11 +641,13 @@
     els.btnReady.addEventListener("click", handleReadyClick);
 
     const requestAbort = () => {
+      sfx.tap();
       openConfirmModal({
         title: "¿Salir de la partida?",
         desc: "Volverás a la configuración inicial y se cancelará la ronda actual.",
         confirmLabel: "Sí, salir",
         onConfirm: () => {
+          sfx.stepDown();
           showScreen("setup");
         }
       });
@@ -617,6 +665,7 @@
       } while (nextIdx === game.starterIndex);
       game.starterIndex = nextIdx;
       els.playStarterName.textContent = game.players[nextIdx];
+      sfx.tap();
       vibrate(12);
     });
 
@@ -626,19 +675,28 @@
         btn.classList.add("is-selected");
         timerDuration = Number(btn.dataset.seconds) || 180;
         resetTimer();
+        sfx.tap();
       });
     });
 
-    els.btnTimerToggle.addEventListener("click", toggleTimer);
-    els.btnTimerReset.addEventListener("click", resetTimer);
+    els.btnTimerToggle.addEventListener("click", () => {
+      sfx.tap();
+      toggleTimer();
+    });
+    els.btnTimerReset.addEventListener("click", () => {
+      sfx.stepDown();
+      resetTimer();
+    });
 
     els.btnRevealImpostor.addEventListener("click", () => {
+      sfx.tap();
       openConfirmModal({
         title: "¿Revelar al impostor?",
         desc: "Se mostrará quién era el impostor y cuál era la palabra secreta.",
         confirmLabel: "Sí, revelar",
         onConfirm: () => {
           vibrate([25, 40, 25]);
+          sfx.revealResult();
           renderResultScreen();
           showScreen("result");
         }
@@ -648,6 +706,7 @@
     // Results screen
     els.btnNewRound.addEventListener("click", startNewRound);
     els.btnBackSetup.addEventListener("click", () => {
+      sfx.tap();
       showScreen("setup");
     });
 
@@ -658,20 +717,31 @@
       if (typeof handler === "function") handler();
     });
 
-    els.btnModalCancel.addEventListener("click", closeConfirmModal);
+    els.btnModalCancel.addEventListener("click", () => {
+      sfx.tap();
+      closeConfirmModal();
+    });
     els.modalOverlay.addEventListener("click", (e) => {
-      if (e.target === els.modalOverlay) closeConfirmModal();
+      if (e.target === els.modalOverlay) {
+        sfx.tap();
+        closeConfirmModal();
+      }
     });
 
     // Rules modal
     els.btnRules.addEventListener("click", () => {
+      sfx.tap();
       els.rulesOverlay.hidden = false;
     });
     els.btnRulesClose.addEventListener("click", () => {
+      sfx.tap();
       els.rulesOverlay.hidden = true;
     });
     els.rulesOverlay.addEventListener("click", (e) => {
-      if (e.target === els.rulesOverlay) els.rulesOverlay.hidden = true;
+      if (e.target === els.rulesOverlay) {
+        sfx.tap();
+        els.rulesOverlay.hidden = true;
+      }
     });
   }
 
@@ -679,6 +749,7 @@
   function init() {
     loadSettings();
     els.toggleHint.checked = settings.showImpostorHint;
+    renderSoundButton();
     renderSteppers();
     renderNameInputs();
     renderCategories();
